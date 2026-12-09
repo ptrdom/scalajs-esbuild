@@ -23,7 +23,7 @@ InputKey[Unit]("html") := {
 
   // Pinned so Selenium Manager fetches a deterministic browser+driver pair
   // both locally and in CI, instead of resolving against whatever is on PATH.
-  val chromeForTestingVersion = "158.0.8127.107"
+  val chromeForTestingVersion = "159.0.8154.59"
   val firefoxVersion = "162.0"
 
   val webBrowser = new WebBrowser
