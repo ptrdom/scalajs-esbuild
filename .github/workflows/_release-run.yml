@@ -69,6 +69,11 @@ jobs:
             echo "SONATYPE_USERNAME=$SONATYPE_USERNAME"
           } >> "$GITHUB_ENV"
       - uses: coursier/cache-action@v9
+        with:
+          # DRY_RUN (pull_request) only restores: a cache saved there is scoped
+          # to the PR's merge ref, which main cannot read, and it pushes main's
+          # caches out of the repository's 10 GB cache budget.
+          cacheMode: ${{ inputs.kind == 'DRY_RUN' && 'read' || '' }}
       - uses: coursier/setup-action@v3
         with:
           jvm: temurin:11
