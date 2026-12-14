@@ -95,13 +95,18 @@ jobs:
       - name: Allow unprivileged user namespaces (Linux)
         if: startsWith(matrix.os, 'ubuntu-')
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      # Without an exact coursier cache hit, run scripted one module at a time:
+      # parallel scripted builds share the coursier cache and can fail on its
+      # .structure.lock while downloading (sbt/sbt#7431). The output is the
+      # string 'true' or 'false', and any non-empty string, 'false' included,
+      # is truthy in an expression, so compare it explicitly.
       - name: Run tests (Linux/macOS)
         if: ${{ !startsWith(matrix.os, 'windows-') }}
         uses: coactions/setup-xvfb@v1
         env:
           E2E_TEST_BROWSER: ${{ matrix.browser }}
         with:
-          run: sbt ${{ env.SBT_CHECK_TASKS }} "${{ steps.coursier-cache.outputs.cache-hit-coursier && 'scripted' || 'scriptedSequentialPerModule' }} ${{ env.SBT_SCRIPTED_TARGETS }}"
+          run: sbt ${{ env.SBT_CHECK_TASKS }} "${{ steps.coursier-cache.outputs.cache-hit-coursier == 'true' && 'scripted' || 'scriptedSequentialPerModule' }} ${{ env.SBT_SCRIPTED_TARGETS }}"
       - name: Run tests (Windows, retry scripted on Windows fast-fail)
         if: startsWith(matrix.os, 'windows-')
         shell: pwsh
