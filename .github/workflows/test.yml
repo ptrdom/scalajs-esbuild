@@ -47,7 +47,32 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: coursier/cache-action@v9
-        id: coursier-cache
+        with:
+          # Pull requests only restore: a cache saved there is scoped to the
+          # PR's merge ref, which main cannot read, and it pushes main's caches
+          # out of the repository's 10 GB cache budget.
+          cacheMode: ${{ github.event_name == 'pull_request' && 'read' || '' }}
+      # coursier/cache-action reports a fallback restore and no restore alike
+      # (cache-hit-coursier is 'false' for both), so look at the cache itself,
+      # before setup-action downloads the JDK and sbt into it. Only the
+      # Linux/macOS test step reads this; Windows always runs scripted
+      # sequentially.
+      - name: Check for a restored coursier cache
+        id: coursier-restored
+        if: ${{ !startsWith(matrix.os, 'windows-') }}
+        shell: bash
+        run: |
+          case "$RUNNER_OS" in
+            macOS) cache="$HOME/Library/Caches/Coursier/v1" ;;
+            *) cache="$HOME/.cache/coursier/v1" ;;
+          esac
+          if [ -n "$(ls -A "$cache/https/repo1.maven.org/maven2" 2>/dev/null)" ]; then
+            echo "Restored coursier cache: $(du -sh "$cache" | cut -f1)"
+            echo "restored=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No coursier cache restored"
+            echo "restored=false" >> "$GITHUB_OUTPUT"
+          fi
       - uses: coursier/setup-action@v3
         with:
           jvm: temurin:${{ matrix.jdk }}
@@ -90,13 +115,17 @@ jobs:
       - name: Allow unprivileged user namespaces (Linux)
         if: startsWith(matrix.os, 'ubuntu-')
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      # Run scripted one module at a time only when no coursier cache was
+      # restored: parallel scripted builds share the cache and can fail on its
+      # .structure.lock while they download everything (sbt/sbt#7431). With a
+      # restored cache, even a fallback one, they run in parallel.
       - name: Run tests (Linux/macOS)
         if: ${{ !startsWith(matrix.os, 'windows-') }}
         uses: coactions/setup-xvfb@v1
         env:
           E2E_TEST_BROWSER: ${{ matrix.browser }}
         with:
-          run: sbt ${{ env.SBT_CHECK_TASKS }} "${{ steps.coursier-cache.outputs.cache-hit-coursier && 'scripted' || 'scriptedSequentialPerModule' }} ${{ env.SBT_SCRIPTED_TARGETS }}"
+          run: sbt ${{ env.SBT_CHECK_TASKS }} "${{ steps.coursier-restored.outputs.restored == 'true' && 'scripted' || 'scriptedSequentialPerModule' }} ${{ env.SBT_SCRIPTED_TARGETS }}"
       - name: Run tests (Windows, retry scripted on Windows fast-fail)
         if: startsWith(matrix.os, 'windows-')
         shell: pwsh
